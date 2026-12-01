@@ -2,8 +2,11 @@ import crypto from 'node:crypto';
 
 function secret() {
   const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 16) throw new Error('AUTH_SECRET manquant (16 caractères minimum)');
-  return s;
+  if (s && s.length >= 16) return s;
+  // Sans AUTH_SECRET : clé dérivée de l'adresse (secrète) de la base de données
+  const db = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (!db) throw new Error('AUTH_SECRET ou DATABASE_URL manquant');
+  return crypto.createHash('sha256').update('vsav082-auth:' + db).digest('hex');
 }
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');

@@ -292,13 +292,13 @@ route('POST', '/api/sync', async (req) => {
 // ── Comptes / authentification
 route('GET', '/api/setup', async () => {
   const rows = await q(`SELECT id FROM comptes WHERE code_hash IS NULL`);
-  return { needed: rows.length > 0, sansCode: rows.map((r) => r.id) };
+  return { needed: rows.length > 0, sansCode: rows.map((r) => r.id), cleRequise: !!process.env.SETUP_KEY };
 });
 
 route('POST', '/api/setup', async (req) => {
   const { cle, codes } = req.body || {};
-  if (!process.env.SETUP_KEY) fail(500, 'SETUP_KEY non configurée sur le serveur');
-  if (!safeEqual(cle, process.env.SETUP_KEY)) fail(403, "Clé d'installation incorrecte");
+  // Clé d'installation facultative : exigée seulement si SETUP_KEY est définie sur le serveur
+  if (process.env.SETUP_KEY && !safeEqual(cle, process.env.SETUP_KEY)) fail(403, "Clé d'installation incorrecte");
   const rows = await q(`SELECT id FROM comptes WHERE code_hash IS NULL`);
   let n = 0;
   for (const { id } of rows) {

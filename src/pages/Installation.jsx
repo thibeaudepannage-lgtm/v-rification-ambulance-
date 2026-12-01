@@ -5,7 +5,7 @@ import { syncNow, useSync } from '../lib/sync.js';
 import { TopBar } from '../components/ui.jsx';
 
 // Première installation : définition des codes des 4 responsables.
-// Protégé par la clé d'installation (variable SETUP_KEY sur Vercel).
+// Clé d'installation demandée seulement si SETUP_KEY est définie sur Vercel.
 export default function Installation() {
   const s = useSync();
   const nav = useNavigate();
@@ -13,9 +13,10 @@ export default function Installation() {
   const [codes, setCodes] = useState({});
   const [msg, setMsg] = useState(null);
   const [sansCode, setSansCode] = useState(null);
+  const [cleRequise, setCleRequise] = useState(false);
 
   useEffect(() => {
-    apiSend('GET', '/api/setup').then((r) => setSansCode(r.sansCode)).catch((e) => setMsg(e.message));
+    apiSend('GET', '/api/setup').then((r) => (setSansCode(r.sansCode), setCleRequise(!!r.cleRequise))).catch((e) => setMsg(e.message));
   }, []);
   const comptes = (s.bootstrap?.comptes || []).filter((c) => sansCode?.includes(c.id));
 
@@ -41,10 +42,12 @@ export default function Installation() {
           >
             <h2>Codes des responsables</h2>
             <p className="muted">Choisissez un code de 4 à 8 chiffres pour chaque responsable. Chacun pourra ensuite le changer.</p>
-            <label>
-              Clé d'installation
-              <input className="input" value={cle} onChange={(e) => setCle(e.target.value)} type="password" />
-            </label>
+            {cleRequise && (
+              <label>
+                Clé d'installation
+                <input className="input" value={cle} onChange={(e) => setCle(e.target.value)} type="password" />
+              </label>
+            )}
             {comptes.map((c) => (
               <label key={c.id}>
                 {c.nom} ({c.role === 'chef' ? 'Chef de centre' : 'Pharmacie'})
