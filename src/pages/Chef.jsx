@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { getSession, useApi } from '../lib/api.js';
 import { TopBar, Tabs, BarChart, HBar, Legend, Empty, HorsLigneInfo } from '../components/ui.jsx';
-import { ListeAnomalies, ListePeremptions, MonCompte } from './Partage.jsx';
+import { ListeAnomalies, ListePeremptions, ListeSorties, MonCompte } from './Partage.jsx';
 import Admin from './Admin.jsx';
 import { FONCTIONS, fonctionLabel, fmtDate, fmtDateHeure, fmtMois, moisCourant, STATUTS, TYPE_ANOMALIE } from '../lib/util.js';
 
@@ -18,6 +18,7 @@ export default function Chef() {
     { id: 'verifs', label: 'Vérifications' },
     { id: 'agents', label: 'Agents' },
     { id: 'anomalies', label: 'Anomalies', badge: alertes?.anomalies?.filter((a) => a.statut === 'a_traiter').length },
+    { id: 'sorties', label: 'Sorties armoire' },
     { id: 'peremptions', label: 'Péremptions', badge: alertes?.peremptions?.length },
   ];
   if (session.compte.admin) tabs.push({ id: 'admin', label: 'Administration' });
@@ -36,6 +37,7 @@ export default function Chef() {
             <ListeAnomalies peutModifier={false} statutInitial="toutes" />
           </>
         )}
+        {tab === 'sorties' && <ListeSorties />}
         {tab === 'peremptions' && <ListePeremptions peutAcquitter={false} />}
         {tab === 'admin' && <Admin />}
         {tab === 'compte' && <MonCompte />}
@@ -107,6 +109,14 @@ function Tableau({ alertes }) {
             <div className="kpi kpi-rouge">
               <b>{data.enAttente.a_traiter + data.enAttente.pris_en_compte}</b>
               <span>en attente ({data.enAttente.a_traiter} à traiter, {data.enAttente.pris_en_compte} pris en compte)</span>
+            </div>
+            <div className="kpi kpi-vert">
+              <b>{data.anomalies.rearmes}</b>
+              <span>manques réarmés par les agents</span>
+            </div>
+            <div className="kpi kpi-rouge">
+              <b>{data.anomalies.non_rearmes}</b>
+              <span>plein non fait / sans remplacement</span>
             </div>
             <div className="kpi kpi-orange">
               <b>{data.peremptions.orange}</b>
@@ -269,6 +279,11 @@ function VerifDetail({ id, onClose }) {
                 <span className={`pill ${l.etat === 'manquant' ? 'pill-m' : 'pill-d'}`}>{l.etat === 'manquant' ? 'Manquant' : TYPE_ANOMALIE[l.sous_type || 'defectueux']}</span> {l.libelle}{' '}
                 <span className="muted small">({l.rubrique})</span>
                 {l.etat === 'manquant' && l.quantite_attendue != null && <span className="small"> – {l.quantite_presente ?? 0}/{l.quantite_attendue}</span>}
+                {l.complete != null && (
+                  <div className={`small ${l.complete ? 'st-vert' : 'st-rouge'}`}>
+                    {l.complete ? `✓ Réarmé avec l'armoire${l.remis ? ` (+${l.remis})` : ''}` : `✗ Plein non fait${l.remis ? ` – remis +${l.remis}` : ''}`}
+                  </div>
+                )}
                 {l.commentaire && <div className="small muted">« {l.commentaire} »</div>}
               </div>
             ))}

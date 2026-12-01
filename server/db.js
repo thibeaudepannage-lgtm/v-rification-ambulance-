@@ -120,6 +120,12 @@ CREATE TABLE IF NOT EXISTS anomalies (
   derniere_confirmation_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS anomalies_statut_idx ON anomalies (statut);
+ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS quantite_remise int NOT NULL DEFAULT 0;
+ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS rearme boolean NOT NULL DEFAULT false;
+ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS precedent_agent text;
+ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS precedent_at timestamptz;
+ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS precedent_etat text;
+ALTER TABLE verifications ADD COLUMN IF NOT EXISTS nb_rearmes int NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS anomalies_historique (
   id uuid PRIMARY KEY,
   anomalie_id uuid NOT NULL,

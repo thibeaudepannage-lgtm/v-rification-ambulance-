@@ -144,6 +144,8 @@ function Fiche({ f, s, agent, onChangerAgent, nav }) {
               sous_type: e.etat === 'defectueux' ? e.sous_type || 'defectueux' : null,
               commentaire: e.commentaire || null,
               anomalie_id: e.etat !== 'conforme' ? crypto.randomUUID() : null,
+              complete: e.etat !== 'conforme' ? e.complete !== false : null,
+              remis: e.etat === 'conforme' ? 0 : quantiteRemise(i, e),
             };
           });
           const payload = {
@@ -270,10 +272,10 @@ function Ligne({ it, e, set, clear, perems, anomalies, agent, verifId }) {
           </span>
         </button>
         <div className="ligne-actions">
-          <button className={`mini ${etat === 'manquant' ? 'on-m' : ''}`} onClick={() => (etat === 'manquant' ? clear() : set({ etat: 'manquant', qte: 0 }))} data-testid={`manq-${it.id}`}>
+          <button className={`mini ${etat === 'manquant' ? 'on-m' : ''}`} onClick={() => (etat === 'manquant' ? clear() : set({ etat: 'manquant', qte: it.quantite ? it.quantite - 1 : 0, complete: true, remis: 0 }))} data-testid={`manq-${it.id}`}>
             Manquant
           </button>
-          <button className={`mini ${etat === 'defectueux' ? 'on-d' : ''}`} onClick={() => (etat === 'defectueux' ? clear() : set({ etat: 'defectueux', sous_type: 'defectueux', qte: undefined }))} data-testid={`def-${it.id}`}>
+          <button className={`mini ${etat === 'defectueux' ? 'on-d' : ''}`} onClick={() => (etat === 'defectueux' ? clear() : set({ etat: 'defectueux', sous_type: 'defectueux', qte: undefined, complete: true, remis: 0 }))} data-testid={`def-${it.id}`}>
             Défectueux
           </button>
         </div>
@@ -299,17 +301,18 @@ function Ligne({ it, e, set, clear, perems, anomalies, agent, verifId }) {
           )}
           {etat === 'manquant' && it.quantite != null && (
             <div className="qte-row">
-              <span>Quantité présente :</span>
+              <span>Il y en avait :</span>
               <button className="step" onClick={() => set({ qte: Math.max(0, (e.qte ?? 0) - 1) })}>
                 −
               </button>
               <b>{e.qte ?? 0}</b>
-              <button className="step" onClick={() => set({ qte: Math.min(it.quantite, (e.qte ?? 0) + 1) })}>
+              <button className="step" onClick={() => set({ qte: Math.min(it.quantite - 1, (e.qte ?? 0) + 1), remis: Math.max(0, Math.min(e.remis || 0, it.quantite - 2 - (e.qte ?? 0))) })}>
                 +
               </button>
               <span className="muted">/ {it.quantite}</span>
             </div>
           )}
+          <Rearmement it={it} e={e} set={set} />
           <input className="input" placeholder="Commentaire (facultatif)" value={e.commentaire || ''} onChange={(ev) => set({ commentaire: ev.target.value })} />
         </div>
       )}
@@ -429,7 +432,8 @@ function Recap({ f, items, draft, agent, peremptions, onObs, onRetour, onValider
               <div key={i.id} className="recap-ano">
                 <span className={`pill ${e.etat === 'manquant' ? 'pill-m' : 'pill-d'}`}>{e.etat === 'manquant' ? 'Manquant' : e.sous_type === 'casse' ? 'Cassé' : 'Défectueux'}</span>
                 <b>{i.libelle}</b> <span className="muted">({i.rubrique})</span>
-                {e.etat === 'manquant' && i.quantite != null && <span> – {e.qte ?? 0}/{i.quantite} présent(s)</span>}
+                {e.etat === 'manquant' && i.quantite != null && <span> – il y en avait {e.qte ?? 0}/{i.quantite}</span>}
+                <div className={e.complete !== false ? 'st-vert small' : 'st-rouge small'}>{texteRearmement(i, e)}</div>
                 {e.commentaire && <div className="muted">« {e.commentaire} »</div>}
               </div>
             );
@@ -463,6 +467,51 @@ function Recap({ f, items, draft, agent, peremptions, onObs, onRetour, onValider
           ✓ Valider la vérification
         </button>
       </div>
+    </div>
+  );
+}
+
+// ───── Réarmement avec l'armoire d'approche ─────
+function manque(it, e) {
+  return it.quantite != null ? Math.max(0, it.quantite - (e.qte ?? 0)) : null;
+}
+export function quantiteRemise(it, e) {
+  if (e.etat === 'manquant') return e.complete !== false ? manque(it, e) ?? 0 : e.remis || 0;
+  return e.complete !== false ? 1 : 0;
+}
+function texteRearmement(it, e) {
+  const m = manque(it, e);
+  if (e.etat === 'manquant') {
+    if (e.complete !== false) return m != null ? `✓ Complété à ${it.quantite} avec l'armoire (+${m})` : "✓ Remis en place avec l'armoire";
+    return m != null ? `✗ Plein non fait (armoire vide) – remis +${e.remis || 0}, il en manque encore ${m - (e.remis || 0)}` : '✗ Plein non fait (armoire vide)';
+  }
+  return e.complete !== false ? "✓ Remplacé avec l'armoire d'approche" : '✗ Pas de remplacement disponible';
+}
+
+function Rearmement({ it, e, set }) {
+  const m = manque(it, e);
+  const ok = e.complete !== false;
+  const manquant = e.etat === 'manquant';
+  return (
+    <div className="rearm">
+      <button className={`choix v ${ok ? 'on' : ''}`} onClick={() => set({ complete: true })} data-testid={`complet-${it.id}`}>
+        {manquant
+          ? m != null
+            ? `✓ J'ai complété à ${it.quantite} avec l'armoire d'approche`
+            : "✓ J'ai remis en place avec l'armoire d'approche"
+          : "✓ Remplacé avec l'armoire d'approche"}
+      </button>
+      <button className={`choix r ${!ok ? 'on' : ''}`} onClick={() => set({ complete: false, remis: 0 })} data-testid={`vide-${it.id}`}>
+        {manquant ? '✗ Plein non fait, armoire vide' : '✗ Pas de remplacement disponible'}
+      </button>
+      {manquant && !ok && m > 1 && (
+        <div className="qte-row">
+          <span>J'ai pu en remettre :</span>
+          <button className="step" onClick={() => set({ remis: Math.max(0, (e.remis || 0) - 1) })}>−</button>
+          <b>{e.remis || 0}</b>
+          <button className="step" onClick={() => set({ remis: Math.min(m - 1, (e.remis || 0) + 1) })} data-testid={`remis-plus-${it.id}`}>+</button>
+        </div>
+      )}
     </div>
   );
 }

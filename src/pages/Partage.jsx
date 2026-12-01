@@ -52,6 +52,19 @@ export function AnomalieCarte({ a, peutModifier, onOuvrir }) {
           Signalé par <b>{a.agent_nom}</b> le {fmtDateHeure(a.signale_at)}
           {a.confirmations > 0 && <span className="muted"> · re-signalé {a.confirmations} fois</span>}
         </div>
+        {a.rearme ? (
+          <div className="small st-vert">✓ Réarmé par l'agent avec l'armoire d'approche{a.quantite_remise ? ` (+${a.quantite_remise})` : ''}</div>
+        ) : a.type === 'manquant' ? (
+          <div className="small st-rouge">✗ Plein non fait (armoire vide){a.quantite_remise ? ` – remis +${a.quantite_remise}` : ''}</div>
+        ) : (
+          <div className="small st-rouge">✗ Pas de remplacement disponible</div>
+        )}
+        {a.precedent_agent && (
+          <div className="small precedent">
+            Vérification précédente : <b>{a.precedent_agent}</b> le {fmtDateHeure(a.precedent_at)}
+            {a.precedent_etat === 'conforme' ? ' – déclaré conforme' : a.precedent_etat ? ' – déjà signalé' : ''}
+          </div>
+        )}
         {a.commentaire && <div className="small obs">« {a.commentaire} »</div>}
         {a.statut !== 'a_traiter' && a.statut_par && (
           <div className="small muted">
@@ -130,6 +143,7 @@ export function ListeAnomalies({ peutModifier, statutInitial = 'ouvertes' }) {
           <option value="a_traiter">À traiter</option>
           <option value="pris_en_compte">Pris en compte</option>
           <option value="traite">Traitées</option>
+          <option value="rearmes">Réarmés par les agents</option>
           <option value="toutes">Toutes</option>
         </select>
         <input className="input" placeholder="Rechercher (matériel, agent…)" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -244,4 +258,54 @@ export function MonCompte() {
 export function useAlertesBadge() {
   const { data } = useApi('/api/alertes');
   return data?.badge || 0;
+}
+
+// Sorties de l'armoire d'approche : simple information (la gestion du stock se fera dans une autre application)
+export function ListeSorties() {
+  const [jours, setJours] = useState(30);
+  const d = new Date();
+  d.setDate(d.getDate() - jours);
+  const from = d.toISOString().slice(0, 10);
+  const { data, error, at } = useApi(`/api/sorties?from=${from}`);
+  const total = {};
+  for (const r of data || []) total[r.libelle] = (total[r.libelle] || 0) + r.quantite_remise;
+  return (
+    <div>
+      <div className="filters">
+        <select className="input" value={jours} onChange={(e) => setJours(+e.target.value)}>
+          <option value={7}>7 derniers jours</option>
+          <option value={30}>30 derniers jours</option>
+          <option value={90}>3 derniers mois</option>
+          <option value={365}>12 derniers mois</option>
+        </select>
+      </div>
+      <HorsLigneInfo at={at} />
+      {error && <p className="error">{error}</p>}
+      {data && !data.length && <Empty>Aucune sortie de l'armoire d'approche sur la période.</Empty>}
+      {data?.length > 0 && (
+        <div className="card">
+          <h3>Total sorti sur la période</h3>
+          {Object.entries(total)
+            .sort((a, b) => b[1] - a[1])
+            .map(([lib, n]) => (
+              <div key={lib} className="row-item" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{lib}</span>
+                <b className="st-rouge">−{n}</b>
+              </div>
+            ))}
+        </div>
+      )}
+      {data?.map((r) => (
+        <div key={r.id} className="sortie">
+          <div>
+            <b>{r.libelle}</b>
+            <div className="small muted">
+              {fmtDateHeure(r.signale_at)} · {fonctionLabel(r.fonction)} · {r.rubrique}
+            </div>
+          </div>
+          <span className="sortie-q">−{r.quantite_remise}</span>
+        </div>
+      ))}
+    </div>
+  );
 }

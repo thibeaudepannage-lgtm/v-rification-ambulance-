@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { getSession, useApi } from '../lib/api.js';
 import { TopBar, Tabs } from '../components/ui.jsx';
-import { ListeAnomalies, ListePeremptions, MonCompte } from './Partage.jsx';
+import { ListeAnomalies, ListePeremptions, ListeSorties, MonCompte } from './Partage.jsx';
 import EditeurListes from './EditeurListes.jsx';
 
 export default function Pharmacie() {
@@ -20,6 +20,7 @@ export default function Pharmacie() {
         onChange={setTab}
         tabs={[
           { id: 'alertes', label: 'Signalements', badge: nbAno },
+          { id: 'sorties', label: 'Sorties armoire' },
           { id: 'peremptions', label: 'Péremptions', badge: nbPer },
           { id: 'historique', label: 'Historique' },
           { id: 'listes', label: 'Listes' },
@@ -29,8 +30,14 @@ export default function Pharmacie() {
       <div className="tab-body">
         {tab === 'alertes' && (
           <>
-            <p className="muted small">Signalements de matériel manquant, cassé ou défectueux. Indiquez « Pris en compte » puis « Traité » : les chefs de centre le voient aussitôt.</p>
+            <p className="muted small">Matériel qui n'a pas pu être remis (armoire d'approche vide) ou défectueux sans remplacement. Indiquez « Pris en compte » puis « Traité » : les chefs de centre le voient aussitôt.</p>
             <ListeAnomalies peutModifier statutInitial="ouvertes" />
+          </>
+        )}
+        {tab === 'sorties' && (
+          <>
+            <p className="muted small">Matériel pris dans l'armoire d'approche par les agents pour réarmer le VSAV. Pour information : aucune action à faire ici.</p>
+            <ListeSorties />
           </>
         )}
         {tab === 'peremptions' && (

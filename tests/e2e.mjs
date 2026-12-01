@@ -69,7 +69,7 @@ async function syncText(page) {
 }
 
 // Coche tous les éléments d'une fiche, sauf ceux à signaler
-async function remplirFiche(page, { manquants = [], defectueux = [], casse = [], dates = [] } = {}) {
+async function remplirFiche(page, { manquants = [], defectueux = [], casse = [], dates = [], vides = [] } = {}) {
   for (const feuille of [1, 2]) {
     await page.locator('.seg button', { hasText: `Feuille ${feuille}` }).click();
     for (const d of dates.filter((d) => d.feuille === feuille)) {
@@ -88,6 +88,8 @@ async function remplirFiche(page, { manquants = [], defectueux = [], casse = [],
         if (casse.includes(id)) await page.locator(`#it-${id} .seg button`, { hasText: 'Cassé' }).click();
       } else await page.getByTestId(`ok-${id}`).click();
     }
+    // « Plein non fait, armoire vide » / « Pas de remplacement disponible »
+    for (const id of vides) if (ids.includes(id)) await page.getByTestId(`vide-${id}`).click();
   }
 }
 
@@ -142,6 +144,7 @@ async function login(browser, compte) {
     await remplirFiche(p, {
       manquants: ['EQ-004'],
       casse: ['EQ-009'],
+      vides: ['EQ-004', 'EQ-009'],
       dates: [
         { feuille: 1, id: 'EQ-005', date: iso(10) },
         { feuille: 1, id: 'EQ-006', date: iso(-5) },
@@ -175,7 +178,7 @@ async function login(browser, compte) {
     await p.goto(BASE + '/v/conducteur');
     await p.getByText('Agent :').waitFor();
     check((await p.locator('#it-COND-009.etat-defectueux').count()) === 1, '3-4. Appli fermée/rouverte hors connexion : brouillon conservé');
-    await remplirFiche(p, { defectueux: ['COND-009'], manquants: ['COND-016'], dates: [{ feuille: 2, id: 'COND-049', date: iso(20) }] });
+    await remplirFiche(p, { defectueux: ['COND-009'], manquants: ['COND-016'], vides: ['COND-009'], dates: [{ feuille: 2, id: 'COND-049', date: iso(20) }] });
     await p.getByTestId('recap').click();
     await p.locator('textarea').fill('Gyrophare clignote mal');
     await p.getByTestId('valider').click();
@@ -232,14 +235,23 @@ async function login(browser, compte) {
     check(/Déjà signalé/.test(await p.locator('#it-EQ-004').textContent()), '   L’agent suivant voit « Déjà signalé » sur le matériel en cours');
     await p.getByText('changer').click();
     await p.getByText('DUBOIS').click();
-    await remplirFiche(p, { manquants: ['EQ-004'] });
+    await remplirFiche(p, { manquants: ['EQ-004', 'EQ-001'], vides: ['EQ-004'] });
     await p.getByTestId('recap').click();
     await p.getByTestId('valider').click();
     await p.getByText('Vérification enregistrée').waitFor();
     await sleep(1500);
     r = await api('GET', '/api/anomalies?statut=toutes', null, thib);
-    check(r.data.length === 4, `   Anomalies : ${r.data.length} (pas de doublon pour un matériel déjà signalé)`);
-    check(r.data.find((a) => a.item_id === 'EQ-004').confirmations === 1, '   …le re-signalement est compté sur l’anomalie existante');
+    check(r.data.length === 5, `   Anomalies : ${r.data.length} (pas de doublon pour un matériel déjà signalé)`);
+    const proj = r.data.find((a) => a.item_id === 'COND-016');
+    check(proj.rearme && proj.statut === 'traite' && proj.quantite_remise === 1, '   Réarmement : manque complété par l’agent → enregistré et clos automatiquement (+1)');
+    const poch = r.data.find((a) => a.item_id === 'EQ-001');
+    check(poch.rearme && poch.precedent_agent === 'MARTIN Lucas' && poch.precedent_etat === 'conforme', '   Traçabilité : vérification précédente par MARTIN Lucas, déclarée conforme');
+    const band0 = r.data.find((a) => a.item_id === 'EQ-004');
+    check(!band0.rearme && band0.statut === 'a_traiter', '   Plein non fait (armoire vide) → alerte « À traiter » pour la pharmacie');
+    check(band0.confirmations === 1, '   …re-signalé par l’agent suivant : compté sur l’anomalie existante (pas de doublon)');
+    r = await api('GET', '/api/sorties', null, thib);
+    check(r.data.some((x) => x.libelle === 'Projecteur portatif' && x.quantite_remise === 1) && r.data.some((x) => x.libelle === 'Pochette glycémie'), '   Sorties de l’armoire d’approche visibles (Projecteur portatif −1, Pochette glycémie −1)');
+
 
     // 6. Les deux chefs de centre reçoivent les données
     for (const c of ['thibaud', 'fabrice']) {
@@ -262,7 +274,7 @@ async function login(browser, compte) {
       pharma[c] = s;
       await s.page.locator('.ano-card').first().waitFor();
       const txt = await s.page.textContent('body');
-      check((await s.page.locator('.ano-card').count()) === 4, `7. ${c} : 4 signalements reçus`);
+      check((await s.page.locator('.ano-card').count()) === 3, `7. ${c} : 3 signalements à traiter reçus (les manques réarmés n'en font pas partie)`);
       check(/MARTIN Lucas/.test(txt) && /VSAV 082/.test(txt), `   ${c} : nom de l’agent + véhicule affichés`);
       await s.page.locator('.tabs button', { hasText: 'Péremptions' }).click();
       await s.page.locator('.dlu-card').first().waitFor();
@@ -314,7 +326,7 @@ async function login(browser, compte) {
     check((await tp.locator('.ano-card button').count()) === 0, '   Le chef consulte sans pouvoir modifier');
     // Une anomalie traitée ne disparaît pas
     r = await api('GET', '/api/anomalies?statut=traite', null, thib);
-    check(r.data.length === 1, '   Anomalie traitée toujours consultable');
+    check(r.data.some((a) => a.item_id === 'EQ-004'), '   Anomalie traitée toujours consultable');
     // La vérification originale n'est pas modifiable par la pharmacie
     r = await api('GET', `/api/verifications/${offV.id}`, null, dav);
     check(r.status === 403, '   Pharmacie sans accès aux vérifications (pas de modification possible)');

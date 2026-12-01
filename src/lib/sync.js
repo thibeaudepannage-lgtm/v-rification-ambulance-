@@ -148,7 +148,7 @@ export function anomaliesOuvertesLocales(s) {
   const locales = [];
   for (const o of s.outbox.filter((o) => o.type === 'verification')) {
     for (const l of o.payload.lignes) {
-      if (l.etat === 'conforme') continue;
+      if (l.etat === 'conforme' || l.complete) continue;
       const type = l.etat === 'manquant' ? 'manquant' : l.sous_type === 'casse' ? 'casse' : 'defectueux';
       locales.push({ id: l.anomalie_id, item_id: l.item_id, type, statut: 'a_traiter', signale_at: o.payload.fin, enAttente: true });
     }

@@ -93,43 +93,69 @@ async function applyOp(op, user) {
           sous_type: l.sous_type === 'casse' ? 'casse' : l.etat === 'defectueux' ? 'defectueux' : null,
           commentaire: str(l.commentaire, 1000),
           anomalie_id: UUID_RE.test(l.anomalie_id || '') ? l.anomalie_id : null,
+          // Réarmement par l'agent avec l'armoire d'approche
+          complete: l.etat !== 'conforme' && l.complete === true,
+          remis: Math.max(0, int(l.remis) || 0),
         }));
+        const nbR = lignes.filter((l) => l.complete).length;
         const nbM = lignes.filter((l) => l.etat === 'manquant').length;
         const nbD = lignes.filter((l) => l.etat === 'defectueux').length;
         const agentId = UUID_RE.test(p.agent_id || '') ? p.agent_id : null;
         const ins = await t(
-          `INSERT INTO verifications (id, agent_id, agent_nom, fonction, debut, fin, resultat, nb_conformes, nb_manquants, nb_defectueux, observations, lignes, device_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (id) DO NOTHING RETURNING id`,
+          `INSERT INTO verifications (id, agent_id, agent_nom, fonction, debut, fin, resultat, nb_conformes, nb_manquants, nb_defectueux, observations, lignes, device_id, nb_rearmes)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (id) DO NOTHING RETURNING id`,
           [op.id, agentId, str(p.agent_nom, 200), p.fonction, isoOr(p.debut, fin), fin, nbM + nbD ? 'anomalies' : 'conforme',
-           lignes.length - nbM - nbD, nbM, nbD, str(p.observations, 4000), JSON.stringify(lignes), str(p.device_id, 100)]
+           lignes.length - nbM - nbD, nbM, nbD, str(p.observations, 4000), JSON.stringify(lignes), str(p.device_id, 100), nbR]
         );
         if (!ins.length) return { status: 'ok', dejaRecu: true };
         let nouvelles = 0;
+        const agentNom = str(p.agent_nom, 200);
+        // Vérification précédente de la même fonction : pour savoir qui avait déclaré le matériel conforme
+        const [prec] = await t(
+          `SELECT agent_nom, fin, lignes FROM verifications WHERE fonction = $1 AND fin < $2 AND id <> $3 ORDER BY fin DESC LIMIT 1`,
+          [p.fonction, fin, op.id]
+        );
+        const hist = (anoId, ancien, nouveau, commentaire) =>
+          t(
+            `INSERT INTO anomalies_historique (id, anomalie_id, compte_id, compte_nom, ancien_statut, nouveau_statut, at, commentaire)
+             VALUES ($1,$2,NULL,$3,$4,$5,$6,$7)`,
+            [crypto.randomUUID(), anoId, agentNom, ancien, nouveau, fin, commentaire]
+          );
         for (const l of lignes) {
           if (l.etat === 'conforme') continue;
           const type = l.etat === 'manquant' ? 'manquant' : l.sous_type === 'casse' ? 'casse' : 'defectueux';
-          // Pas de doublon : si la même anomalie est déjà ouverte, on ajoute une confirmation
+          const txtRemis = l.etat === 'manquant' ? `complété${l.remis ? ` (+${l.remis})` : ''}` : 'remplacé';
           const open = await t(
-            `SELECT id FROM anomalies WHERE item_id = $1 AND type = $2 AND statut <> 'traite' ORDER BY signale_at LIMIT 1`,
+            `SELECT id, statut FROM anomalies WHERE item_id = $1 AND type = $2 AND statut <> 'traite' ORDER BY signale_at LIMIT 1 FOR UPDATE`,
             [l.item_id, type]
           );
-          if (open.length) {
-            await t(`UPDATE anomalies SET confirmations = confirmations + 1, derniere_confirmation_at = $2 WHERE id = $1`, [open[0].id, fin]);
+          if (open.length && !l.complete) {
+            // Pas de doublon : même anomalie déjà ouverte → on ajoute une confirmation
+            await t(
+              `UPDATE anomalies SET confirmations = confirmations + 1, derniere_confirmation_at = $2, quantite_remise = quantite_remise + $3 WHERE id = $1`,
+              [open[0].id, fin, l.remis]
+            );
             continue;
           }
+          if (open.length && l.complete) {
+            // L'agent a réarmé : l'ancienne anomalie est résolue
+            await t(`UPDATE anomalies SET statut = 'traite', statut_at = $2, statut_par = $3 WHERE id = $1`, [open[0].id, fin, agentNom]);
+            await hist(open[0].id, open[0].statut, 'traite', `Réarmé par l'agent avec l'armoire d'approche : ${txtRemis}`);
+          }
+          const precLigne = prec?.lignes?.find?.((x) => x.item_id === l.item_id);
           const anoId = l.anomalie_id || crypto.randomUUID();
           const r = await t(
-            `INSERT INTO anomalies (id, verification_id, item_id, fonction, rubrique, libelle, type, quantite_attendue, quantite_presente, commentaire, agent_id, agent_nom, signale_at, statut_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) ON CONFLICT (id) DO NOTHING RETURNING id`,
-            [anoId, op.id, l.item_id, p.fonction, l.rubrique, l.libelle || '?', type, l.quantite_attendue, l.quantite_presente, l.commentaire, agentId, str(p.agent_nom, 200), fin]
+            `INSERT INTO anomalies (id, verification_id, item_id, fonction, rubrique, libelle, type, quantite_attendue, quantite_presente, commentaire, agent_id, agent_nom, signale_at,
+               statut, statut_at, statut_par, quantite_remise, rearme, precedent_agent, precedent_at, precedent_etat)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$13,$15,$16,$17,$18,$19,$20) ON CONFLICT (id) DO NOTHING RETURNING id`,
+            [anoId, op.id, l.item_id, p.fonction, l.rubrique, l.libelle || '?', type, l.quantite_attendue, l.quantite_presente, l.commentaire, agentId, agentNom, fin,
+             l.complete ? 'traite' : 'a_traiter', l.complete ? agentNom : null, l.remis, l.complete,
+             prec?.agent_nom ?? null, prec?.fin ?? null, precLigne?.etat ?? null]
           );
           if (r.length) {
-            nouvelles++;
-            await t(
-              `INSERT INTO anomalies_historique (id, anomalie_id, compte_id, compte_nom, ancien_statut, nouveau_statut, at, commentaire)
-               VALUES ($1,$2,NULL,$3,NULL,'a_traiter',$4,'Signalement lors de la vérification')`,
-              [crypto.randomUUID(), anoId, str(p.agent_nom, 200), fin]
-            );
+            await hist(anoId, null, 'a_traiter', l.complete ? 'Constaté lors de la vérification' : `Signalement – plein non fait (armoire d'approche vide)${l.remis ? `, remis +${l.remis}` : ''}`);
+            if (l.complete) await hist(anoId, 'a_traiter', 'traite', `Réarmé par l'agent avec l'armoire d'approche : ${txtRemis}`);
+            else nouvelles++;
           }
         }
         await t(`UPDATE sync_ops SET resultat = $2 WHERE id = $1`, [op.id, `${nouvelles} anomalie(s)`]);
@@ -452,7 +478,9 @@ route('GET', '/api/stats', async (req, _p, query) => {
          count(*) FILTER (WHERE statut = 'traite') AS traitees,
          count(*) FILTER (WHERE type = 'manquant') AS manquant,
          count(*) FILTER (WHERE type = 'casse') AS casse,
-         count(*) FILTER (WHERE type = 'defectueux') AS defectueux
+         count(*) FILTER (WHERE type = 'defectueux') AS defectueux,
+         count(*) FILTER (WHERE rearme) AS rearmes,
+         count(*) FILTER (WHERE NOT rearme) AS non_rearmes
        FROM anomalies WHERE ${inA}`, P),
     q(`SELECT count(*) AS n FROM anomalies WHERE statut = 'traite' AND (statut_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $1 AND $2`, P),
     q(`SELECT count(*) FILTER (WHERE statut = 'a_traiter') AS a_traiter, count(*) FILTER (WHERE statut = 'pris_en_compte') AS pris_en_compte FROM anomalies`),
@@ -494,6 +522,8 @@ route('GET', '/api/anomalies', async (req, _p, query) => {
     where.push(`statut = $${params.length}`);
   } else if (query.statut === 'ouvertes') {
     where.push(`statut <> 'traite'`);
+  } else if (query.statut === 'rearmes') {
+    where.push(`rearme`);
   }
   if (DATE_RE.test(query.from || '')) {
     params.push(query.from);
@@ -522,6 +552,18 @@ route('GET', '/api/anomalies/:id', async (req, { id }) => {
   if (!a) fail(404, 'Introuvable');
   const historique = await q(`SELECT * FROM anomalies_historique WHERE anomalie_id = $1 ORDER BY at, recu_at`, [id]);
   return { ...a, historique };
+});
+
+// ── Sorties de l'armoire d'approche (information pour la pharmacie, pas de gestion de stock)
+route('GET', '/api/sorties', async (req, _p, query) => {
+  need(req, 'chef', 'pharmacie');
+  const { from, to } = periode(query);
+  return q(
+    `SELECT id, libelle, fonction, rubrique, type, quantite_remise, signale_at, rearme
+     FROM anomalies WHERE quantite_remise > 0 AND (signale_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $1 AND $2
+     ORDER BY signale_at DESC LIMIT 500`,
+    [from, to]
+  );
 });
 
 // ── Péremptions

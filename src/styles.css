@@ -231,3 +231,12 @@ label.check { display: flex; gap: 8px; align-items: center; }
   .ligne-detail, .dlu, .deja { padding-left: 6px; margin-left: 4px; }
   .hbar { grid-template-columns: 96px 1fr 30px; }
 }
+
+/* Réarmement */
+.rearm { display: grid; gap: 6px; }
+.choix { text-align: left; width: 100%; border: 2px solid var(--bord); background: #fff; border-radius: 12px; padding: 11px 12px; font-size: .9rem; font-weight: 700; }
+.choix.on.v { border-color: var(--vert); background: var(--vert-c); color: #14532d; }
+.choix.on.r { border-color: var(--rouge); background: var(--rouge-c); color: var(--rouge-f); }
+.precedent { background: var(--orange-c); border-radius: 8px; padding: 6px 9px; }
+.sortie { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+.sortie-q { font-size: 1.6rem; font-weight: 900; color: var(--rouge-f); white-space: nowrap; }
