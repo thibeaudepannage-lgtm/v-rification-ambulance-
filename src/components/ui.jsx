@@ -6,6 +6,7 @@ export function SyncBadge() {
   const s = useSync();
   const map = {
     offline: { cls: 'sync-off', txt: 'Hors connexion' },
+    server: { cls: 'sync-off', txt: `Serveur indisponible${s.pending ? ` · ${s.pending} en attente` : ''}` },
     pending: { cls: 'sync-pending', txt: `Synchronisation en attente (${s.pending})` },
     syncing: { cls: 'sync-run', txt: 'Synchronisation en cours…' },
     synced: { cls: 'sync-ok', txt: 'Synchronisé' },

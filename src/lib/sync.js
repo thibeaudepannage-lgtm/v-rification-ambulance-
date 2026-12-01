@@ -33,6 +33,7 @@ async function refreshLocal() {
 function computeStatus() {
   if (state.status === 'syncing') return;
   if (!state.online) state.status = 'offline';
+  else if (state.serverError) state.status = 'server';
   else if (state.pending > 0) state.status = 'pending';
   else state.status = 'synced';
 }
@@ -55,11 +56,12 @@ export function syncNow() {
       const r = await pushOutbox();
       state.authRequise = !!r.authRequise;
       const res = await fetchTimeout('/api/bootstrap', { cache: 'no-store' }, 15000);
-      if (!res.ok) throw new Error('bootstrap ' + res.status);
+      if (!res.ok) throw Object.assign(new Error('bootstrap ' + res.status), { serveur: true });
       const boot = await res.json();
       await kvSet('bootstrap', boot);
       state.bootstrap = boot;
       state.online = true;
+      state.serverError = false;
       state.lastSync = new Date().toISOString();
       await kvSet('lastSync', state.lastSync);
       state.status = 'idle';
@@ -67,8 +69,9 @@ export function syncNow() {
       state.pendingAvant = r.restants;
     } catch (e) {
       console.warn('[sync] échec', e?.message || e);
-      // Pas de réseau réel (ou serveur injoignable) : on reste hors connexion, rien n'est perdu
-      state.online = false;
+      // Pas de réseau réel (ou serveur en erreur) : rien n'est perdu, on réessaiera
+      state.serverError = !!e?.serveur || /^Serveur \d/.test(e?.message || '');
+      state.online = state.serverError;
       state.status = 'idle';
     } finally {
       await refreshLocal();

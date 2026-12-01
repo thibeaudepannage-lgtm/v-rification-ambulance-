@@ -25,6 +25,7 @@ export default function Verification() {
         <div className="card">
           <h3>Première ouverture</h3>
           <p>L'application doit être ouverte une première fois <b>avec Internet</b> pour télécharger les listes de matériel. Ensuite, elle fonctionne sans réseau.</p>
+          {s.serverError && <p className="error">Le serveur ne répond pas correctement : l'installation n'est peut-être pas terminée (base de données). Prévenez l'administrateur.</p>}
         </div>
       </div>
     );
