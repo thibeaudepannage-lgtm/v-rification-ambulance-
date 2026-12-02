@@ -353,6 +353,26 @@ async function login(browser, compte) {
     await sleep(1500);
     r = await api('GET', '/api/peremptions', null, dav);
     check(!r.data.find((x) => x.id === perime.id), 'Produit remplacé : ancienne date retirée des alertes');
+    // ── Module Questions pompier
+    r = await api('GET', '/api/quiz/questions', null, thib);
+    check(r.data.length >= 50 && r.data.every((q) => q.source.includes('SDIS 45')), `QCM : ${r.data.length} questions, toutes avec leur source`);
+    r = await api('PATCH', '/api/settings', { module_questions: true }, thib);
+    await p.goto(BASE + '/');
+    await p.evaluate(() => window.dispatchEvent(new Event('online')));
+    await sleep(2000);
+    await p.goto(BASE + '/v/chef-agres');
+    await p.getByText('Agent :').waitFor();
+    await remplirFiche(p, {});
+    await p.getByTestId('recap').click();
+    await p.getByTestId('valider').click();
+    await p.getByTestId('quiz').waitFor();
+    check(true, 'QCM : une question s’affiche après la vérification');
+    await p.locator('[data-testid^="quiz-c-"]').first().click();
+    await p.getByText('Source :').waitFor();
+    check(/Source : Recommandations SSUAP SDIS 45/.test(await p.textContent('body')), 'QCM : correction + source affichées après la réponse');
+    await sleep(2000);
+    r = await api('GET', '/api/quiz/stats', null, thib);
+    check(r.data.global.n === 1 && r.data.parAgent[0].agent_nom === 'DUBOIS Emma', 'QCM : réponse synchronisée, visible dans les statistiques du chef');
   } catch (e) {
     console.error(e);
     process.exitCode = 1;

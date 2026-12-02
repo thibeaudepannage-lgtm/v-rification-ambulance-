@@ -4,6 +4,7 @@ import { useSync, queue, peremptionsLocales, anomaliesOuvertesLocales } from '..
 import { kvGet, kvSet, draftGet, draftSet, draftDel, deviceId } from '../lib/localdb.js';
 import { FONCTIONS, grouper, niveauPeremption, fmtDate, todayISO, TYPE_ANOMALIE, STATUTS } from '../lib/util.js';
 import { TopBar, Empty } from '../components/ui.jsx';
+import Quiz from '../components/Quiz.jsx';
 
 export default function Verification() {
   const { fonction } = useParams();
@@ -108,17 +109,24 @@ function Fiche({ f, s, agent, onChangerAgent, nav }) {
           <div className="big-ok">✓</div>
           <h2>Vérification enregistrée</h2>
           <p>
-            {fini.anomalies ? `${fini.anomalies} anomalie(s) signalée(s) à la pharmacie et aux chefs de centre.` : 'Tout est conforme. Merci !'}
+            {!fini.signalees && !fini.rearmes && 'Tout est conforme. Merci !'}
+            {fini.rearmes > 0 && `${fini.rearmes} matériel(s) réarmé(s) avec l'armoire d'approche. `}
+            {fini.signalees > 0 && `${fini.signalees} anomalie(s) signalée(s) à la pharmacie et aux chefs de centre.`}
           </p>
           <p className="muted">
             {s.online && s.pending === 0
               ? 'Envoyée au serveur.'
               : "Enregistrée sur ce téléphone. Elle sera envoyée automatiquement dès que le réseau revient – rien ne sera perdu."}
           </p>
-          <button className="btn btn-primary" onClick={() => nav('/')}>
-            Retour à l'accueil
-          </button>
+          {!(s.bootstrap.questions || []).length && (
+            <button className="btn btn-primary" onClick={() => nav('/')}>
+              Retour à l'accueil
+            </button>
+          )}
         </div>
+        {(s.bootstrap.questions || []).length > 0 && (
+          <Quiz questions={s.bootstrap.questions} fonction={f.id} agent={agent} verificationId={fini.id} onFini={() => nav('/')} />
+        )}
       </div>
     );
 
@@ -162,7 +170,11 @@ function Fiche({ f, s, agent, onChangerAgent, nav }) {
           clearTimeout(saveTimer.current); // évite qu'une sauvegarde tardive ne recrée le brouillon
           await queue('verification', payload, draft.id);
           await draftDel(f.id);
-          setFini({ anomalies: lignes.filter((l) => l.etat !== 'conforme').length });
+          setFini({
+            id: draft.id,
+            signalees: lignes.filter((l) => l.etat !== 'conforme' && !l.complete).length,
+            rearmes: lignes.filter((l) => l.etat !== 'conforme' && l.complete).length,
+          });
           setEtape('fini');
           window.scrollTo(0, 0);
         }}

@@ -232,6 +232,19 @@ async function applyOp(op, user) {
         return { status: 'ok' };
       }
 
+      case 'quiz': {
+        const [qq] = await t(`SELECT id, bonne_reponse FROM quiz_questions WHERE id = $1`, [p.question_id]);
+        if (!qq) throw new HttpError(422, 'question inconnue');
+        const rep = int(p.reponse);
+        await t(
+          `INSERT INTO quiz_reponses (id, question_id, agent_id, agent_nom, fonction, verification_id, reponse, correct, at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING`,
+          [op.id, qq.id, UUID_RE.test(p.agent_id || '') ? p.agent_id : null, str(p.agent_nom, 200), FONCTIONS.includes(p.fonction) ? p.fonction : null,
+           UUID_RE.test(p.verification_id || '') ? p.verification_id : null, rep, rep === qq.bonne_reponse, isoOr(p.at, new Date().toISOString())]
+        );
+        return { status: 'ok' };
+      }
+
       default:
         throw new HttpError(422, 'type inconnu');
     }
@@ -258,9 +271,14 @@ route('GET', '/api/bootstrap', async () => {
     q(`SELECT key, value FROM settings`),
     q(`SELECT id, nom, role, (code_hash IS NULL) AS sans_code FROM comptes ORDER BY role, nom`),
   ]);
+  const st = Object.fromEntries(settings.map((x) => [x.key, x.value]));
+  const questions = st.module_questions
+    ? await q(`SELECT id, fonction, theme, question, choix, bonne_reponse, correction, source FROM quiz_questions WHERE actif ORDER BY code`)
+    : [];
   return {
     items,
     agents,
+    questions,
     anomalies,
     peremptions,
     settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),
@@ -665,6 +683,45 @@ route('PATCH', '/api/items/:id', async (req, { id }) => {
   return { ok: true };
 });
 
+// ── Questions pompier (QCM)
+route('GET', '/api/quiz/questions', async (req) => {
+  need(req, 'chef');
+  return q(`
+    SELECT qq.id, qq.code, qq.fonction, qq.theme, qq.question, qq.choix, qq.bonne_reponse, qq.correction, qq.source, qq.actif,
+      count(r.id) AS reponses, count(r.id) FILTER (WHERE r.correct) AS justes
+    FROM quiz_questions qq LEFT JOIN quiz_reponses r ON r.question_id = qq.id
+    GROUP BY qq.id ORDER BY qq.code`);
+});
+
+route('PATCH', '/api/quiz/questions/:id', async (req, { id }) => {
+  const u = need(req, 'admin');
+  if (!UUID_RE.test(id)) fail(404, 'Introuvable');
+  const actif = !!req.body?.actif;
+  const r = await q(`UPDATE quiz_questions SET actif = $2 WHERE id = $1 RETURNING code`, [id, actif]);
+  if (!r.length) fail(404, 'Introuvable');
+  await journal(u, 'question_' + (actif ? 'activee' : 'desactivee'), { code: r[0].code });
+  return { ok: true };
+});
+
+route('GET', '/api/quiz/stats', async (req, _p, query) => {
+  need(req, 'chef');
+  const { from, to } = periode(query);
+  const P = [from, to];
+  const inP = `(r.at AT TIME ZONE 'Europe/Paris')::date BETWEEN $1 AND $2`;
+  const [global, parAgent, parTheme, ratees] = await Promise.all([
+    q(`SELECT count(*) AS n, count(*) FILTER (WHERE correct) AS justes FROM quiz_reponses r WHERE ${inP}`, P),
+    q(`SELECT coalesce(agent_id::text, agent_nom) AS cle, max(agent_nom) AS agent_nom, count(*) AS n, count(*) FILTER (WHERE correct) AS justes
+       FROM quiz_reponses r WHERE ${inP} GROUP BY 1 ORDER BY 2`, P),
+    q(`SELECT qq.theme, count(*) AS n, count(*) FILTER (WHERE r.correct) AS justes
+       FROM quiz_reponses r JOIN quiz_questions qq ON qq.id = r.question_id WHERE ${inP} GROUP BY 1 ORDER BY 1`, P),
+    q(`SELECT qq.code, qq.question, qq.theme, count(*) AS n, count(*) FILTER (WHERE r.correct) AS justes
+       FROM quiz_reponses r JOIN quiz_questions qq ON qq.id = r.question_id WHERE ${inP}
+       GROUP BY qq.id HAVING count(*) FILTER (WHERE NOT r.correct) > 0
+       ORDER BY (count(*) FILTER (WHERE r.correct))::float / count(*) ASC, count(*) DESC LIMIT 10`, P),
+  ]);
+  return { global: global[0], parAgent, parTheme, ratees };
+});
+
 // ── Administration
 route('GET', '/api/journal', async (req) => {
   need(req, 'admin');
@@ -684,7 +741,7 @@ route('PATCH', '/api/settings', async (req) => {
 
 route('GET', '/api/export', async (req) => {
   const u = need(req, 'admin');
-  const tables = ['agents', 'items', 'verifications', 'anomalies', 'anomalies_historique', 'peremptions', 'journal', 'settings'];
+  const tables = ['agents', 'items', 'verifications', 'anomalies', 'anomalies_historique', 'peremptions', 'journal', 'settings', 'quiz_questions', 'quiz_reponses'];
   const out = { exporte_le: new Date().toISOString(), par: u.nom };
   for (const t of tables) out[t] = await q(`SELECT * FROM ${t}`);
   out.comptes = await q(`SELECT id, nom, role, admin FROM comptes`);

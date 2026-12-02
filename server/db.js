@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { buildItems } from './referentiel.js';
+import { QUESTIONS } from './questions-ssuap.js';
 
 const { Pool } = pg;
 
@@ -184,6 +185,9 @@ CREATE TABLE IF NOT EXISTS quiz_questions (
   actif boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS code text;
+ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS theme text;
+CREATE UNIQUE INDEX IF NOT EXISTS quiz_questions_code_idx ON quiz_questions (code);
 CREATE TABLE IF NOT EXISTS quiz_reponses (
   id uuid PRIMARY KEY,
   question_id uuid NOT NULL,
@@ -193,6 +197,8 @@ CREATE TABLE IF NOT EXISTS quiz_reponses (
   correct boolean,
   at timestamptz NOT NULL
 );
+ALTER TABLE quiz_reponses ADD COLUMN IF NOT EXISTS agent_nom text;
+ALTER TABLE quiz_reponses ADD COLUMN IF NOT EXISTS fonction text;
 `;
 
 const COMPTES = [
@@ -222,6 +228,21 @@ export function ensureSchema() {
           ('alerte_peremption_jours', '30')
          ON CONFLICT (key) DO NOTHING`
       );
+      // Banque de QCM : ajoute seulement les nouvelles questions (jamais de modification des existantes)
+      const vals = [];
+      const params = [];
+      QUESTIONS.forEach((x, i) => {
+        const b = i * 8;
+        const ph = Array.from({ length: 8 }, (_, k) => '$' + (b + k + 1)).join(',');
+        vals.push('(gen_random_uuid(),' + ph + ')');
+        params.push(x.code, x.fonction, x.theme, x.question, JSON.stringify(x.choix), x.bonne_reponse, x.correction, x.source);
+      });
+      if (vals.length)
+        await q(
+          'INSERT INTO quiz_questions (id, code, fonction, theme, question, choix, bonne_reponse, correction, source) VALUES ' +
+            vals.join(',') + ' ON CONFLICT (code) DO NOTHING',
+          params
+        );
       const [{ n }] = await q(`SELECT count(*) AS n FROM items`);
       if (n === 0) {
         for (const it of buildItems()) {

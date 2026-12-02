@@ -4,6 +4,7 @@ import { getSession, useApi } from '../lib/api.js';
 import { TopBar, Tabs, BarChart, HBar, Legend, Empty, HorsLigneInfo } from '../components/ui.jsx';
 import { ListeAnomalies, ListePeremptions, ListeSorties, MonCompte } from './Partage.jsx';
 import Admin from './Admin.jsx';
+import QuizChef from './QuizChef.jsx';
 import { FONCTIONS, fonctionLabel, fmtDate, fmtDateHeure, fmtMois, moisCourant, STATUTS, TYPE_ANOMALIE } from '../lib/util.js';
 
 const COUL = { conducteur: '#c8102e', 'chef-agres': '#6b7280', equipier: '#1f2937' };
@@ -19,6 +20,7 @@ export default function Chef() {
     { id: 'agents', label: 'Agents' },
     { id: 'anomalies', label: 'Anomalies', badge: alertes?.anomalies?.filter((a) => a.statut === 'a_traiter').length },
     { id: 'sorties', label: 'Sorties armoire' },
+    { id: 'questions', label: 'Questions' },
     { id: 'peremptions', label: 'Péremptions', badge: alertes?.peremptions?.length },
   ];
   if (session.compte.admin) tabs.push({ id: 'admin', label: 'Administration' });
@@ -38,6 +40,7 @@ export default function Chef() {
           </>
         )}
         {tab === 'sorties' && <ListeSorties />}
+        {tab === 'questions' && <QuizChef />}
         {tab === 'peremptions' && <ListePeremptions peutAcquitter={false} />}
         {tab === 'admin' && <Admin />}
         {tab === 'compte' && <MonCompte />}

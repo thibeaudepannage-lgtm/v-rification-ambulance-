@@ -240,3 +240,21 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .precedent { background: var(--orange-c); border-radius: 8px; padding: 6px 9px; }
 .sortie { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 8px; }
 .sortie-q { font-size: 1.6rem; font-weight: 900; color: var(--rouge-f); white-space: nowrap; }
+
+/* Questions pompier */
+.quiz { border-top: 5px solid var(--rouge); }
+.quiz-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.quiz-badge { background: var(--rouge-c); color: var(--rouge-f); font-weight: 800; font-size: .8rem; border-radius: 99px; padding: 4px 10px; }
+.quiz-q { font-size: 1.1rem; line-height: 1.35; }
+.quiz-choix { display: grid; gap: 8px; margin: 12px 0; }
+.quiz-c { text-align: left; border: 2px solid var(--bord); background: #fff; border-radius: 12px; padding: 14px; font-size: 1rem; font-weight: 600; }
+.quiz-c:disabled { cursor: default; }
+.quiz-c.ok { border-color: var(--vert); background: var(--vert-c); color: #14532d; }
+.quiz-c.ko { border-color: var(--rouge); background: var(--rouge-c); color: var(--rouge-f); }
+.quiz-corr { border-radius: 12px; padding: 12px; }
+.quiz-corr.ok { background: var(--vert-c); }
+.quiz-corr.ko { background: var(--orange-c); }
+.quiz-corr p { margin: 6px 0; }
+.quiz-passer { display: block; margin: 4px auto 0; }
+.pct { font-weight: 800; }
+.inactif-q { opacity: .55; }
