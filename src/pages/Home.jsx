@@ -5,6 +5,9 @@ import { kvGet } from '../lib/localdb.js';
 import { useEffect, useState } from 'react';
 import { SyncBadge } from '../components/ui.jsx';
 import { FONCTIONS, niveauPeremption } from '../lib/util.js';
+import { IcoVolant, IcoCasque, IcoSac, IcoScan, IcoChevron, IcoCloche, IcoBouclier, IcoServices, IcoCadenas, IcoPersonne } from '../components/Icones.jsx';
+
+const ICONES = { conducteur: IcoVolant, 'chef-agres': IcoCasque, equipier: IcoSac };
 
 export default function Home() {
   const s = useSync();
@@ -17,12 +20,15 @@ export default function Home() {
   const centre = s.bootstrap?.settings?.centre || "Sapeurs-Pompiers d'Épieds-en-Beauce";
   const nbAlertes =
     anomaliesOuvertesLocales(s).length + peremptionsLocales(s).filter((p) => niveauPeremption(p.date_peremption).niveau !== 'vert').length;
+  const role = session?.compte?.role;
+  const nomService = s.bootstrap?.services?.find((x) => x.id === session?.compte?.service_id)?.nom || 'Service';
 
   return (
     <div className="page home">
       <header className="hero">
-        <img src="/logo.png" alt="Logo" className="logo" />
-        <div>
+        <div className="hero-disque" aria-hidden="true" />
+        <img src="/logo.png" alt="Logo Sapeurs-Pompiers d'Épieds-en-Beauce" className="logo" />
+        <div className="hero-txt">
           <h1>VSAV 082</h1>
           <div className="centre">{centre}</div>
         </div>
@@ -43,39 +49,67 @@ export default function Home() {
       )}
 
       <button className="scan-btn" onClick={() => nav('/scanner')} data-testid="scan">
-        <span className="scan-ico">▣</span> Scanner le QR code
+        <span className="tile tile-sombre">
+          <IcoScan width="26" height="26" />
+        </span>
+        <span className="scan-txt">Scanner le QR code</span>
+        <IcoChevron className="chev" width="20" height="20" />
       </button>
 
       <h2 className="section-title">Vérifications</h2>
       <div className="fonctions">
-        {FONCTIONS.map((f) => (
-          <Link key={f.id} to={`/v/${f.id}`} className="fonction-btn" data-testid={`f-${f.id}`}>
-            <span className="f-ico">{f.icone}</span>
-            <span>{f.label}</span>
-          </Link>
-        ))}
+        {FONCTIONS.map((f) => {
+          const Ico = ICONES[f.id];
+          return (
+            <Link key={f.id} to={`/v/${f.id}`} className="fonction-btn" data-testid={`f-${f.id}`}>
+              <span className="tile tile-rouge">
+                <Ico width="26" height="26" />
+              </span>
+              <span className="f-label">{f.label}</span>
+              <IcoChevron className="chev" width="20" height="20" />
+            </Link>
+          );
+        })}
       </div>
-      {agent && <p className="muted center small">Agent mémorisé sur ce téléphone : {agent.nom} {agent.prenom}</p>}
+      {agent && (
+        <p className="agent-memo">
+          <IcoPersonne width="14" height="14" /> Agent mémorisé sur ce téléphone : {agent.nom} {agent.prenom}
+        </p>
+      )}
 
       <Link to="/alertes" className="alertes-btn">
-        <span>⚠ Alertes en cours</span>
+        <span className="tile tile-ambre">
+          <IcoCloche width="22" height="22" />
+        </span>
+        <span className="alertes-txt">Alertes en cours</span>
         {nbAlertes > 0 && <span className="badge">{nbAlertes}</span>}
+        <IcoChevron className="chev" width="20" height="20" />
       </Link>
 
       <h2 className="section-title">Espaces responsables</h2>
       <div className="resp">
-        {session?.compte?.role === 'chef' ? (
-          <Link to="/chef" className="resp-btn">Espace Chef de centre<br /><small>connecté : {session.compte.nom}</small></Link>
-        ) : (
-          <Link to="/connexion/chef" className="resp-btn">🔒 Chef de centre</Link>
-        )}
-        {session?.compte?.role === 'pharmacie' ? (
-          <Link to="/pharmacie" className="resp-btn">Espace Pharmacie<br /><small>connecté : {session.compte.nom}</small></Link>
-        ) : (
-          <Link to="/connexion/pharmacie" className="resp-btn">🔒 Responsable Pharmacie</Link>
-        )}
+        <Link to={role === 'chef' ? '/chef' : '/connexion/chef'} className="resp-btn">
+          <span className="tile tile-gris">
+            <IcoBouclier width="22" height="22" />
+          </span>
+          <span className="resp-txt">
+            {role === 'chef' ? 'Espace Chef de centre' : 'Chef de centre'}
+            {role === 'chef' && <small>connecté : {session.compte.nom}</small>}
+          </span>
+          {role !== 'chef' && <IcoCadenas className="cadenas" width="16" height="16" aria-label="Accès protégé par code" />}
+        </Link>
+        <Link to={role === 'service' ? '/service' : '/connexion/service'} className="resp-btn" data-testid="espace-services">
+          <span className="tile tile-gris">
+            <IcoServices width="22" height="22" />
+          </span>
+          <span className="resp-txt">
+            {role === 'service' ? `Espace ${nomService}` : 'Services'}
+            {role === 'service' ? <small>connecté : {session.compte.nom}</small> : <small>Pharmacie, Remise…</small>}
+          </span>
+          {role !== 'service' && <IcoCadenas className="cadenas" width="16" height="16" aria-label="Accès protégé par code" />}
+        </Link>
       </div>
-      <footer className="foot muted small">VSAV 082 · fonctionne hors connexion</footer>
+      <footer className="foot">VSAV 082 · fonctionne hors connexion</footer>
     </div>
   );
 }

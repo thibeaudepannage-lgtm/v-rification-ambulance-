@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS comptes (
   id text PRIMARY KEY,
   nom text NOT NULL,
-  role text NOT NULL CHECK (role IN ('chef','pharmacie')),
+  role text NOT NULL,
   admin boolean NOT NULL DEFAULT false,
   code_hash text,
   echecs int NOT NULL DEFAULT 0,
@@ -199,13 +199,33 @@ CREATE TABLE IF NOT EXISTS quiz_reponses (
 );
 ALTER TABLE quiz_reponses ADD COLUMN IF NOT EXISTS agent_nom text;
 ALTER TABLE quiz_reponses ADD COLUMN IF NOT EXISTS fonction text;
+CREATE TABLE IF NOT EXISTS services (
+  id text PRIMARY KEY,
+  nom text NOT NULL,
+  actif boolean NOT NULL DEFAULT true,
+  ordre int NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE comptes DROP CONSTRAINT IF EXISTS comptes_role_check;
+ALTER TABLE comptes ADD COLUMN IF NOT EXISTS service_id text;
+ALTER TABLE comptes ADD COLUMN IF NOT EXISTS actif boolean NOT NULL DEFAULT true;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS service_id text;
+ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS service_id text;
+ALTER TABLE peremptions ADD COLUMN IF NOT EXISTS notif_orange_at timestamptz;
+ALTER TABLE peremptions ADD COLUMN IF NOT EXISTS notif_rouge_at timestamptz;
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint text PRIMARY KEY,
+  compte_id text NOT NULL,
+  sub jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 `;
 
 const COMPTES = [
-  ['thibaud', 'Thibaud', 'chef', true],
-  ['fabrice', 'Fabrice', 'chef', false],
-  ['david', 'David', 'pharmacie', false],
-  ['clotilde', 'Clotilde', 'pharmacie', false],
+  ['thibaud', 'Thibaud', 'chef', true, null],
+  ['fabrice', 'Fabrice', 'chef', false, null],
+  ['david', 'David', 'service', false, 'pharmacie'],
+  ['clotilde', 'Clotilde', 'service', false, 'pharmacie'],
 ];
 
 let ready;
@@ -213,10 +233,14 @@ export function ensureSchema() {
   if (!ready) {
     ready = (async () => {
       await q(SCHEMA);
-      for (const [id, nom, role, admin] of COMPTES) {
+      // Services (Pharmacie, Remise…) : les membres reçoivent les signalements de leur service
+      await q(`INSERT INTO services (id, nom, ordre) VALUES ('pharmacie','Pharmacie',1), ('remise','Remise',2) ON CONFLICT (id) DO NOTHING`);
+      // Anciens comptes « pharmacie » → membres du service Pharmacie
+      await q(`UPDATE comptes SET role = 'service', service_id = coalesce(service_id, 'pharmacie') WHERE role = 'pharmacie'`);
+      for (const [id, nom, role, admin, serviceId] of COMPTES) {
         await q(
-          `INSERT INTO comptes (id, nom, role, admin) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING`,
-          [id, nom, role, admin]
+          `INSERT INTO comptes (id, nom, role, admin, service_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
+          [id, nom, role, admin, serviceId]
         );
       }
       await q(
@@ -253,6 +277,10 @@ export function ensureSchema() {
           );
         }
       }
+      // Rattachement du matériel aux services : rubrique MÉCANIQUE → Remise, le reste → Pharmacie
+      await q(`UPDATE items SET service_id = CASE WHEN rubrique = 'MÉCANIQUE' THEN 'remise' ELSE 'pharmacie' END WHERE service_id IS NULL`);
+      await q(`UPDATE anomalies a SET service_id = i.service_id FROM items i WHERE a.item_id = i.id AND a.service_id IS NULL`);
+      await q(`UPDATE anomalies SET service_id = 'pharmacie' WHERE service_id IS NULL`);
     })().catch((e) => {
       ready = null;
       throw e;

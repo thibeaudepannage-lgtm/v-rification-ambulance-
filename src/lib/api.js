@@ -6,6 +6,8 @@ import { kvGet, kvSet, kvDel } from './localdb.js';
 let session = null;
 export async function loadSession() {
   session = (await kvGet('session')) || null;
+  // Anciens comptes « pharmacie » → membres du service Pharmacie
+  if (session?.compte?.role === 'pharmacie') session = { ...session, compte: { ...session.compte, role: 'service', service_id: 'pharmacie' } };
   return session;
 }
 export const getSession = () => session;

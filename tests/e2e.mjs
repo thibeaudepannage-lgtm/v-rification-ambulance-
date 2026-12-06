@@ -15,7 +15,7 @@ const ENV = {
   SETUP_KEY: 'cle-test',
   PORT: String(PORT),
 };
-const CODES = { thibaud: '1111', fabrice: '2222', david: '3333', clotilde: '4444' };
+const CODES = { thibaud: '1111', fabrice: '2222', david: '3333', clotilde: '4444', julien: '5555' };
 
 let ok = 0;
 const results = [];
@@ -96,11 +96,11 @@ async function remplirFiche(page, { manquants = [], defectueux = [], casse = [],
 async function login(browser, compte) {
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
   const page = await ctx.newPage();
-  await page.goto(BASE + `/connexion/${['david', 'clotilde'].includes(compte) ? 'pharmacie' : 'chef'}`);
+  await page.goto(BASE + `/connexion/${['thibaud', 'fabrice'].includes(compte) ? 'chef' : 'service'}`);
   await page.getByTestId(`compte-${compte}`).click();
   await page.getByTestId('code').fill(CODES[compte]);
   await page.getByTestId('login').click();
-  await page.waitForURL(/\/(chef|pharmacie)$/);
+  await page.waitForURL(/\/(chef|service)$/);
   return { ctx, page };
 }
 
@@ -274,7 +274,8 @@ async function login(browser, compte) {
       pharma[c] = s;
       await s.page.locator('.ano-card').first().waitFor();
       const txt = await s.page.textContent('body');
-      check((await s.page.locator('.ano-card').count()) === 3, `7. ${c} : 3 signalements à traiter reçus (les manques réarmés n'en font pas partie)`);
+      check((await s.page.locator('.ano-card').count()) === 2, `7. ${c} (Pharmacie) : 2 signalements reçus – pas ceux de la Remise ni les manques réarmés`);
+      check(!/Gyrophare/.test(await s.page.textContent('body')), `   ${c} : le gyrophare (Remise) ne lui est pas envoyé`);
       check(/MARTIN Lucas/.test(txt) && /VSAV 082/.test(txt), `   ${c} : nom de l’agent + véhicule affichés`);
       await s.page.locator('.tabs button', { hasText: 'Péremptions' }).click();
       await s.page.locator('.dlu-card').first().waitFor();
@@ -373,6 +374,33 @@ async function login(browser, compte) {
     await sleep(2000);
     r = await api('GET', '/api/quiz/stats', null, thib);
     check(r.data.global.n === 1 && r.data.parAgent[0].agent_nom === 'DUBOIS Emma', 'QCM : réponse synchronisée, visible dans les statistiques du chef');
+
+    // ── Services : Remise
+    r = await api('POST', '/api/comptes', { nom: 'Julien', service_id: 'remise', code: CODES.julien }, fab);
+    check(r.status === 403, 'Services : seul l’administrateur ajoute des membres');
+    r = await api('POST', '/api/comptes', { nom: 'Julien', service_id: 'remise', code: CODES.julien }, thib);
+    check(r.data.id === 'julien', 'Services : Julien ajouté dans la Remise');
+    const rem = await login(browser, 'julien');
+    await rem.page.locator('.ano-card').first().waitFor();
+    const txtRem = await rem.page.textContent('body');
+    check(/Gyrophare/.test(txtRem) && !/Bandelette/.test(txtRem) && /Remise · Julien/.test(txtRem), 'Services : la Remise reçoit le gyrophare, pas le matériel de la pharmacie');
+    check((await rem.page.locator('.tabs button', { hasText: 'Péremptions' }).count()) === 0, '   la Remise n’a pas l’onglet Péremptions');
+    await rem.page.locator('.ano-card', { hasText: 'Gyrophare' }).getByText('Marquer « Pris en compte »').click();
+    await sleep(1500);
+    r = await api('GET', '/api/anomalies?statut=toutes', null, thib);
+    check(r.data.find((a) => a.item_id === 'COND-009').statut_par === 'Julien', '   Julien fait avancer le statut, visible par les chefs');
+    const jul = (await api('POST', '/api/login', { compte_id: 'julien', code: CODES.julien })).data.token;
+    r = await api('PATCH', '/api/items/EQ-004', { service_id: 'remise' }, jul);
+    check(r.status === 403, 'Services : un membre ne peut pas changer le service d’un matériel');
+    r = await api('PATCH', '/api/items/COND-010', { service_id: 'pharmacie' }, fab);
+    check(r.data.ok, 'Services : Fabrice (chef) peut changer le service d’un matériel');
+    r = await api('POST', '/api/push/abonner', { subscription: { endpoint: 'https://push.example.invalid/abc', keys: { p256dh: 'x', auth: 'y' } } }, jul);
+    check(r.data.ok, 'Notifications : abonnement du téléphone enregistré');
+    r = await api('POST', '/api/push/test', null, jul);
+    check(r.status === 200, '   envoi de test sans erreur serveur');
+    r = await api('GET', '/api/cron/peremptions');
+    check(r.status === 200, 'Notifications : contrôle quotidien des péremptions OK');
+    await rem.ctx.close();
   } catch (e) {
     console.error(e);
     process.exitCode = 1;

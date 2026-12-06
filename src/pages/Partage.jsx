@@ -1,4 +1,4 @@
-// Composants partagés entre l'espace Chef de centre et l'espace Pharmacie.
+// Composants partagés entre l'espace Chef de centre et les espaces des services.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApi, apiSend, getSession, setSession } from '../lib/api.js';
@@ -35,11 +35,17 @@ export function StatutPill({ statut, enAttente }) {
 }
 
 export function AnomalieCarte({ a, peutModifier, onOuvrir }) {
+  const s = useSync();
+  const estChef = getSession()?.compte?.role === 'chef';
+  const nomService = s.bootstrap?.services?.find((x) => x.id === a.service_id)?.nom;
   const suivant = a.statut === 'a_traiter' ? 'pris_en_compte' : a.statut === 'pris_en_compte' ? 'traite' : null;
   return (
     <div className={`ano-card ano-${a.statut}`}>
       <div className="ano-top" onClick={onOuvrir}>
-        <span className={`pill ${a.type === 'manquant' ? 'pill-m' : 'pill-d'}`}>{TYPE_ANOMALIE[a.type]}</span>
+        <span>
+          <span className={`pill ${a.type === 'manquant' ? 'pill-m' : 'pill-d'}`}>{TYPE_ANOMALIE[a.type]}</span>
+          {estChef && nomService && <span className="pill pill-svc">{nomService}</span>}
+        </span>
         <StatutPill statut={a.statut} enAttente={a.enAttente} />
       </div>
       <div onClick={onOuvrir} className="clickable">

@@ -1,13 +1,17 @@
-// Modification des listes de matériel (administrateur + pharmacie).
+// Modification des listes de matériel (chefs de centre + services). Le service d'un matériel : chefs uniquement.
 // Les QR codes ne changent jamais : ils ouvrent la fonction, pas une liste figée.
 import { useState } from 'react';
-import { useApi, apiSend } from '../lib/api.js';
-import { syncNow } from '../lib/sync.js';
+import { useApi, apiSend, getSession } from '../lib/api.js';
+import { syncNow, useSync } from '../lib/sync.js';
 import { FONCTIONS, grouper } from '../lib/util.js';
 import { Empty } from '../components/ui.jsx';
 
 export default function EditeurListes() {
   const [fonction, setFonction] = useState('conducteur');
+  const sync = useSync();
+  const services = sync.bootstrap?.services || [];
+  const estChef = getSession()?.compte?.role === 'chef';
+  const nomSvc = (id) => services.find((x) => x.id === id)?.nom || '';
   const [voirInactifs, setVoirInactifs] = useState(false);
   const { data, error, reload, at } = useApi('/api/items');
   const [edit, setEdit] = useState(null);
@@ -62,22 +66,24 @@ export default function EditeurListes() {
               <h4>{r.rubrique}</h4>
               {r.items.map((it) =>
                 edit === it.id ? (
-                  <ItemForm key={it.id} init={it} busy={busy} msg={msg} onCancel={() => (setEdit(null), setMsg(null))} onSave={(v) => save(() => apiSend('PATCH', `/api/items/${it.id}`, v), v.actif === false && it.actif ? `« ${it.libelle} » retiré de la liste ✓` : 'Enregistré ✓')} />
+                  <ItemForm key={it.id} init={it} busy={busy} msg={msg} services={estChef ? services : null} onCancel={() => (setEdit(null), setMsg(null))} onSave={(v) => save(() => apiSend('PATCH', `/api/items/${it.id}`, v), v.actif === false && it.actif ? `« ${it.libelle} » retiré de la liste ✓` : 'Enregistré ✓')} />
                 ) : (
                   <div key={it.id} className={`ed-item ${it.actif ? '' : 'inactif'}`} onClick={() => setEdit(it.id)}>
                     <span>{it.libelle}</span>
                     <span className="small muted">
                       {it.quantite != null ? `×${it.quantite}` : ''} {it.dlu ? '· DLU' : ''} {it.fonctionnement ? '· Fonct.' : ''} {it.mise_en_service_mois ? `· ${it.mise_en_service_mois} mois` : ''}{' '}
                       {!it.actif && '· RETIRÉ'}
+                      <span className={`pill pill-svc svc-${it.service_id}`}>{nomSvc(it.service_id)}</span>
                     </span>
                   </div>
                 )
               )}
               {edit === `new:${r.rubrique}` ? (
                 <ItemForm
-                  init={{ libelle: '', quantite: 1, dlu: false, fonctionnement: false, mise_en_service_mois: null, actif: true }}
+                  init={{ libelle: '', quantite: 1, dlu: false, fonctionnement: false, mise_en_service_mois: null, actif: true, service_id: r.items[0]?.service_id || 'pharmacie' }}
                   busy={busy}
                   msg={msg}
+                  services={estChef ? services : null}
                   onCancel={() => (setEdit(null), setMsg(null))}
                   onSave={(v) => save(() => apiSend('POST', '/api/items', { ...v, fonction, feuille: fe.feuille, rubrique: r.rubrique, groupe: r.groupe }), 'Matériel ajouté ✓')}
                 />
@@ -102,7 +108,7 @@ export default function EditeurListes() {
   );
 }
 
-function ItemForm({ init, onSave, onCancel, busy, msg }) {
+function ItemForm({ init, onSave, onCancel, busy, msg, services }) {
   const [v, setV] = useState({ ...init });
   return (
     <div className="ed-form">
@@ -124,6 +130,18 @@ function ItemForm({ init, onSave, onCancel, busy, msg }) {
         Durée max après mise en service, en mois (ex. OPTC = 3, sinon vide)
         <input className="input" type="number" min="1" value={v.mise_en_service_mois ?? ''} onChange={(e) => setV({ ...v, mise_en_service_mois: e.target.value === '' ? null : +e.target.value })} />
       </label>
+      {services && (
+        <label>
+          Service prévenu en cas de problème
+          <select className="input" value={v.service_id || 'pharmacie'} onChange={(e) => setV({ ...v, service_id: e.target.value })} data-testid="item-service">
+            {services.map((sv) => (
+              <option key={sv.id} value={sv.id}>
+                {sv.nom}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {'id' in init && (
         <label className="check">
           <input type="checkbox" checked={v.actif} onChange={(e) => setV({ ...v, actif: e.target.checked })} /> Matériel présent dans la liste (décocher pour le retirer)
@@ -134,7 +152,7 @@ function ItemForm({ init, onSave, onCancel, busy, msg }) {
           Annuler
         </button>
         {msg && <p className="error">⚠ {msg}</p>}
-        <button className="btn btn-primary" disabled={!v.libelle?.trim() || busy} onClick={() => onSave({ libelle: v.libelle, quantite: v.quantite, dlu: v.dlu, fonctionnement: v.fonctionnement, mise_en_service_mois: v.mise_en_service_mois, actif: v.actif })}>
+        <button className="btn btn-primary" disabled={!v.libelle?.trim() || busy} onClick={() => onSave({ libelle: v.libelle, quantite: v.quantite, dlu: v.dlu, fonctionnement: v.fonctionnement, mise_en_service_mois: v.mise_en_service_mois, actif: v.actif, ...(services ? { service_id: v.service_id } : {}) })}>
           Enregistrer
         </button>
       </div>

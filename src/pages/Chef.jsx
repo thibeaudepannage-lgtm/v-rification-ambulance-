@@ -23,7 +23,7 @@ export default function Chef() {
     { id: 'questions', label: 'Questions' },
     { id: 'peremptions', label: 'Péremptions', badge: alertes?.peremptions?.length },
   ];
-  if (session.compte.admin) tabs.push({ id: 'admin', label: 'Administration' });
+  tabs.push({ id: 'admin', label: 'Administration' });
   tabs.push({ id: 'compte', label: 'Compte' });
   return (
     <div className="page wide">

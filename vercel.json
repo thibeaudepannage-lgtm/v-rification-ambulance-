@@ -34,5 +34,11 @@
   ],
   "regions": [
     "cdg1"
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/peremptions",
+      "schedule": "0 6 * * *"
+    }
   ]
 }

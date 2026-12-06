@@ -1,29 +1,34 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { useApi, apiSend } from '../lib/api.js';
+import { useApi, apiSend, getSession } from '../lib/api.js';
 import { syncNow, useSync } from '../lib/sync.js';
 import { FONCTIONS, fmtDateHeure, telecharger } from '../lib/util.js';
 import { Tabs } from '../components/ui.jsx';
 import EditeurListes from './EditeurListes.jsx';
 
 export default function Admin() {
-  const [tab, setTab] = useState('agents');
-  return (
-    <div>
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'agents', label: 'Agents' },
-          { id: 'listes', label: 'Listes' },
-          { id: 'qr', label: 'QR codes' },
+  const admin = !!getSession()?.compte?.admin;
+  const [tab, setTab] = useState(admin ? 'agents' : 'listes');
+  // Fabrice (chef de centre) : listes, services (consultation) et QR codes ; Thibaud (admin) : tout
+  const tabs = [
+    ...(admin ? [{ id: 'agents', label: 'Agents' }] : []),
+    { id: 'listes', label: 'Listes' },
+    { id: 'services', label: 'Services' },
+    { id: 'qr', label: 'QR codes' },
+    ...(admin
+      ? [
           { id: 'comptes', label: 'Codes' },
           { id: 'params', label: 'Paramètres' },
           { id: 'sauvegarde', label: 'Sauvegarde' },
           { id: 'journal', label: 'Journal' },
-        ]}
-      />
-      {tab === 'agents' && <GestionAgents />}
+        ]
+      : []),
+  ];
+  return (
+    <div>
+      <Tabs value={tab} onChange={setTab} tabs={tabs} />
+      {tab === 'agents' && admin && <GestionAgents />}
+      {tab === 'services' && <GestionServices admin={admin} />}
       {tab === 'listes' && <EditeurListes />}
       {tab === 'qr' && <QrCodes />}
       {tab === 'comptes' && <Comptes />}
@@ -196,7 +201,7 @@ function Comptes() {
       {data?.map((c) => (
         <div key={c.id} className="row">
           <span style={{ minWidth: 150 }}>
-            <b>{c.nom}</b> <span className="small muted">{c.role === 'chef' ? 'Chef de centre' : 'Pharmacie'}</span>
+            <b>{c.nom}</b> <span className="small muted">{c.role === 'chef' ? 'Chef de centre' : `Service ${c.service_id || ''}`}</span>
           </span>
           <input className="input" placeholder="Nouveau code" inputMode="numeric" value={codes[c.id] || ''} onChange={(e) => setCodes({ ...codes, [c.id]: e.target.value.replace(/\D/g, '') })} />
           <button
@@ -317,6 +322,144 @@ function Journal() {
           {j.details && <div className="muted">{JSON.stringify(j.details).slice(0, 200)}</div>}
         </div>
       ))}
+    </div>
+  );
+}
+
+function GestionServices({ admin }) {
+  const { data, reload, error } = useApi('/api/services');
+  const [nomService, setNomService] = useState('');
+  const [nouveau, setNouveau] = useState({ nom: '', service_id: '', code: '' });
+  const [msg, setMsg] = useState(null);
+  const [ok, setOk] = useState(null);
+  const act = async (fn, texte) => {
+    try {
+      setMsg(null);
+      await fn();
+      await reload();
+      syncNow();
+      if (texte) {
+        setOk(texte);
+        setTimeout(() => setOk(null), 4000);
+      }
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  if (error) return <p className="error">{error}</p>;
+  if (!data) return null;
+  const actifs = data.filter((sv) => sv.actif);
+  return (
+    <div>
+      <p className="muted small">
+        Chaque matériel est rattaché à un service (Administration → Listes). Quand un agent signale un problème, seuls les membres de ce service sont prévenus. Les chefs de centre voient tout.
+      </p>
+      {ok && <div className="toast-ok">{ok}</div>}
+      {msg && <p className="error">⚠ {msg}</p>}
+      {data.map((sv) => (
+        <div key={sv.id} className={`card ${sv.actif ? '' : 'inactif-q'}`}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <h3 style={{ margin: 0 }}>
+              {sv.nom} {!sv.actif && <span className="small muted">(désactivé)</span>}
+            </h3>
+            <span className="small muted">{sv.ouvertes} signalement(s) en cours</span>
+          </div>
+          {!sv.membres.length && <p className="small muted">Aucun membre pour l’instant : personne n’est prévenu pour ce service.</p>}
+          {sv.membres.map((m) => (
+            <div key={m.id} className={`membre ${m.actif ? '' : 'inactif'}`}>
+              <span>
+                <b>{m.nom}</b>{' '}
+                <span className="small muted">
+                  {m.actif ? '' : '(désactivé) '}
+                  {m.telephones > 0 ? `· 🔔 notifications actives (${m.telephones})` : '· notifications non activées'}
+                </span>
+              </span>
+              {admin && (
+                <span className="row">
+                  <select
+                    className="input"
+                    style={{ minWidth: 0, width: 'auto' }}
+                    value={m.service_id}
+                    onChange={(e) => act(() => apiSend('PATCH', `/api/comptes/${m.id}`, { service_id: e.target.value }), `${m.nom} déplacé ✓`)}
+                    aria-label={`Service de ${m.nom}`}
+                  >
+                    {actifs.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.nom}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="link" onClick={() => act(() => apiSend('PATCH', `/api/comptes/${m.id}`, { actif: !m.actif }), m.actif ? `${m.nom} désactivé ✓` : `${m.nom} réactivé ✓`)}>
+                    {m.actif ? 'Retirer' : 'Réactiver'}
+                  </button>
+                </span>
+              )}
+            </div>
+          ))}
+          {admin && (
+            <div className="row" style={{ marginTop: 8 }}>
+              {sv.actif ? (
+                <button className="link" onClick={() => act(() => apiSend('PATCH', `/api/services/${sv.id}`, { actif: false }), `Service ${sv.nom} désactivé ✓`)}>
+                  Désactiver ce service
+                </button>
+              ) : (
+                <button className="link" onClick={() => act(() => apiSend('PATCH', `/api/services/${sv.id}`, { actif: true }), `Service ${sv.nom} réactivé ✓`)}>
+                  Réactiver ce service
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+      {admin && (
+        <>
+          <form
+            className="card"
+            onSubmit={(e) => {
+              e.preventDefault();
+              act(async () => {
+                await apiSend('POST', '/api/comptes', { ...nouveau, service_id: nouveau.service_id || actifs[0]?.id });
+                setNouveau({ nom: '', service_id: nouveau.service_id, code: '' });
+              }, `${nouveau.nom} ajouté ✓`);
+            }}
+          >
+            <h3>Ajouter une personne dans un service</h3>
+            <div className="row">
+              <input className="input" placeholder="Prénom (ou NOM Prénom)" value={nouveau.nom} onChange={(e) => setNouveau({ ...nouveau, nom: e.target.value })} data-testid="membre-nom" />
+              <select className="input" value={nouveau.service_id || actifs[0]?.id || ''} onChange={(e) => setNouveau({ ...nouveau, service_id: e.target.value })} data-testid="membre-service">
+                {actifs.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.nom}
+                  </option>
+                ))}
+              </select>
+              <input className="input" placeholder="Code (4 à 8 chiffres)" inputMode="numeric" value={nouveau.code} onChange={(e) => setNouveau({ ...nouveau, code: e.target.value.replace(/\D/g, '') })} data-testid="membre-code" />
+              <button className="btn btn-primary" disabled={!nouveau.nom || nouveau.code.length < 4} data-testid="membre-add">
+                Ajouter
+              </button>
+            </div>
+            <p className="small muted">Donnez-lui son code. Il se connecte par « Services » sur l’accueil, puis active les notifications sur son téléphone.</p>
+          </form>
+          <form
+            className="card"
+            onSubmit={(e) => {
+              e.preventDefault();
+              act(async () => {
+                await apiSend('POST', '/api/services', { nom: nomService });
+                setNomService('');
+              }, `Service ${nomService} créé ✓`);
+            }}
+          >
+            <h3>Créer un service</h3>
+            <div className="row">
+              <input className="input" placeholder="Nom du service (ex. Habillement)" value={nomService} onChange={(e) => setNomService(e.target.value)} />
+              <button className="btn" disabled={!nomService.trim()}>
+                Créer
+              </button>
+            </div>
+          </form>
+        </>
+      )}
     </div>
   );
 }
