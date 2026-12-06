@@ -285,3 +285,6 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .ico-tile { flex-shrink: 0; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
 .ico-gris { background: #EEF0F3; color: #1F2937; }
 .membre { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--bord); }
+.agent-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; max-height: 240px; overflow-y: auto; }
+.chip { border: 1px solid var(--bord); background: #fff; border-radius: 99px; padding: 8px 14px; font-weight: 600; font-size: .9rem; color: #1F2937; }
+.chip.on { background: var(--gris-f); border-color: var(--gris-f); color: #fff; }

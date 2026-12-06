@@ -327,6 +327,7 @@ function Journal() {
 }
 
 function GestionServices({ admin }) {
+  const sync = useSync();
   const { data, reload, error } = useApi('/api/services');
   const [nomService, setNomService] = useState('');
   const [nouveau, setNouveau] = useState({ nom: '', service_id: '', code: '' });
@@ -349,6 +350,16 @@ function GestionServices({ admin }) {
   if (error) return <p className="error">{error}</p>;
   if (!data) return null;
   const actifs = data.filter((sv) => sv.actif);
+  // Agents proposés : ceux qui ne sont pas déjà membres d'un service
+  const dejaMembres = new Set(data.flatMap((sv) => sv.membres.filter((m) => m.actif).map((m) => m.nom.toLowerCase())));
+  const recherche = nouveau.nom.trim().toLowerCase();
+  const agentsProposes = (sync.bootstrap?.agents || [])
+    .map((a) => ({ id: a.id, nom: `${a.prenom} ${a.nom}` }))
+    .filter((a) => !dejaMembres.has(a.nom.toLowerCase()))
+    .filter((a) => !recherche || a.nom.toLowerCase() === recherche || a.nom.toLowerCase().includes(recherche));
+  const agentsAffiches = agentsProposes.some((a) => a.nom.toLowerCase() === recherche)
+    ? (sync.bootstrap?.agents || []).map((a) => ({ id: a.id, nom: `${a.prenom} ${a.nom}` })).filter((a) => !dejaMembres.has(a.nom.toLowerCase()))
+    : agentsProposes;
   return (
     <div>
       <p className="muted small">
@@ -424,8 +435,24 @@ function GestionServices({ admin }) {
             }}
           >
             <h3>Ajouter une personne dans un service</h3>
+            <p className="small muted">Touchez un agent, ou tapez un nom s’il n’est pas dans la liste.</p>
+            {agentsAffiches.length > 0 && (
+              <div className="agent-chips">
+                {agentsAffiches.slice(0, 40).map((a) => (
+                  <button
+                    type="button"
+                    key={a.id}
+                    className={`chip ${nouveau.nom === a.nom ? 'on' : ''}`}
+                    onClick={() => setNouveau({ ...nouveau, nom: a.nom })}
+                    data-testid={`chip-${a.id}`}
+                  >
+                    {a.nom}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="row">
-              <input className="input" placeholder="Prénom (ou NOM Prénom)" value={nouveau.nom} onChange={(e) => setNouveau({ ...nouveau, nom: e.target.value })} data-testid="membre-nom" />
+              <input className="input" placeholder="Rechercher un agent ou taper un nom" value={nouveau.nom} onChange={(e) => setNouveau({ ...nouveau, nom: e.target.value })} data-testid="membre-nom" />
               <select className="input" value={nouveau.service_id || actifs[0]?.id || ''} onChange={(e) => setNouveau({ ...nouveau, service_id: e.target.value })} data-testid="membre-service">
                 {actifs.map((x) => (
                   <option key={x.id} value={x.id}>
