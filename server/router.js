@@ -767,7 +767,10 @@ export default async function handler(req, res) {
   };
   try {
     const url = new URL(req.url, 'http://x');
-    const path = url.pathname.replace(/\/+$/, '');
+    // Sur Vercel, toutes les routes arrivent sur /api/main?__path=… (voir vercel.json)
+    const viaRewrite = url.searchParams.get('__path');
+    url.searchParams.delete('__path');
+    const path = (url.pathname === '/api/main' && viaRewrite != null ? '/api/' + viaRewrite : url.pathname).replace(/\/+$/, '');
     const query = Object.fromEntries(url.searchParams);
     const r = routes.find((r) => r.method === req.method && r.re.test(path));
     if (!r) return send(404, { error: 'Route inconnue' });
