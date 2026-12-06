@@ -70,7 +70,7 @@ async function applyOp(op, user) {
 
   // Les opérations des responsables exigent un jeton valide
   if (op.type === 'statut' || op.type === 'peremption_vu') {
-    if (!user || user.role !== 'pharmacie') return { status: 'auth', error: 'Connexion pharmacie requise' };
+    if (!user || !['pharmacie', 'chef'].includes(user.role)) return { status: 'auth', error: 'Connexion chef de centre ou pharmacie requise' };
   }
 
   return tx(async (t) => {

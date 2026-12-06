@@ -35,13 +35,13 @@ export default function Chef() {
         {tab === 'agents' && <Agents />}
         {tab === 'anomalies' && (
           <>
-            <p className="muted small">Suivi de tous les signalements et de leur traitement par la pharmacie (consultation).</p>
-            <ListeAnomalies peutModifier={false} statutInitial="toutes" />
+            <p className="muted small">Suivi de tous les signalements. Vous pouvez les passer en « Pris en compte » puis « Traité » (votre nom est enregistré dans l'historique).</p>
+            <ListeAnomalies peutModifier statutInitial="toutes" />
           </>
         )}
         {tab === 'sorties' && <ListeSorties />}
         {tab === 'questions' && <QuizChef />}
-        {tab === 'peremptions' && <ListePeremptions peutAcquitter={false} />}
+        {tab === 'peremptions' && <ListePeremptions peutAcquitter />}
         {tab === 'admin' && <Admin />}
         {tab === 'compte' && <MonCompte />}
       </div>

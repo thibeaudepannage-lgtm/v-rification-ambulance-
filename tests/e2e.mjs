@@ -315,7 +315,7 @@ async function login(browser, compte) {
     r = await api(`GET`, `/api/anomalies/${band.id}`, null, thib);
     check(r.data.statut === 'traite', '   Conflit : un statut ne recule jamais (reste « Traité »)');
     r = await api('POST', '/api/sync', { ops: [{ id: crypto.randomUUID(), type: 'statut', payload: { anomalie_id: band.id, nouveau_statut: 'traite' } }] });
-    check(r.data.results[0].status === 'auth', '   Changement de statut refusé sans compte pharmacie');
+    check(r.data.results[0].status === 'auth', '   Changement de statut refusé sans connexion');
 
     // Le chef voit le statut à jour
     const { ctx: tctx, page: tp } = await login(browser, 'thibaud');
@@ -323,7 +323,7 @@ async function login(browser, compte) {
     await tp.locator('.ano-card', { hasText: 'Bandelette' }).waitFor();
     const t = await tp.locator('.ano-card', { hasText: 'Bandelette' }).textContent();
     check(/Traité/.test(t) && /Clotilde/.test(t), '   Tableau de bord du chef mis à jour (Traité par Clotilde)');
-    check((await tp.locator('.ano-card button').count()) === 0, '   Le chef consulte sans pouvoir modifier');
+    check((await tp.locator('.ano-card', { hasText: 'Gyrophare' }).locator('button').count()) === 1, '   Le chef peut aussi faire avancer le statut d’un signalement');
     // Une anomalie traitée ne disparaît pas
     r = await api('GET', '/api/anomalies?statut=traite', null, thib);
     check(r.data.some((a) => a.item_id === 'EQ-004'), '   Anomalie traitée toujours consultable');
