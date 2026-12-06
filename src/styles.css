@@ -258,3 +258,4 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .quiz-passer { display: block; margin: 4px auto 0; }
 .pct { font-weight: 800; }
 .inactif-q { opacity: .55; }
+.toast-ok { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--vert); color: #fff; font-weight: 800; padding: 12px 20px; border-radius: 99px; z-index: 60; box-shadow: 0 4px 12px rgba(0,0,0,.25); }

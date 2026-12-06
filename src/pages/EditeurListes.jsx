@@ -12,16 +12,24 @@ export default function EditeurListes() {
   const { data, error, reload, at } = useApi('/api/items');
   const [edit, setEdit] = useState(null);
   const [msg, setMsg] = useState(null);
+  const [ok, setOk] = useState(null);
+  const [busy, setBusy] = useState(false);
 
-  const save = async (fn) => {
+  const save = async (fn, texteOk) => {
+    if (busy) return;
+    setBusy(true);
+    setMsg(null);
     try {
-      setMsg(null);
       await fn();
       await reload();
       syncNow();
       setEdit(null);
+      setOk(texteOk || 'Enregistré ✓');
+      setTimeout(() => setOk(null), 4000);
     } catch (e) {
-      setMsg(e.message);
+      setMsg(e.message || 'Erreur inconnue');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -45,7 +53,7 @@ export default function EditeurListes() {
         </label>
       </div>
       <p className="muted small">Touchez un matériel pour le modifier. Un matériel retiré n'est jamais effacé : il reste dans l'historique.</p>
-      {msg && <p className="error">{msg}</p>}
+      {ok && <div className="toast-ok">{ok}</div>}
       {feuilles.map((fe) => (
         <div key={fe.feuille} className="card">
           <h3>Feuille {fe.feuille}</h3>
@@ -54,7 +62,7 @@ export default function EditeurListes() {
               <h4>{r.rubrique}</h4>
               {r.items.map((it) =>
                 edit === it.id ? (
-                  <ItemForm key={it.id} init={it} onCancel={() => setEdit(null)} onSave={(v) => save(() => apiSend('PATCH', `/api/items/${it.id}`, v))} />
+                  <ItemForm key={it.id} init={it} busy={busy} msg={msg} onCancel={() => (setEdit(null), setMsg(null))} onSave={(v) => save(() => apiSend('PATCH', `/api/items/${it.id}`, v), v.actif === false && it.actif ? `« ${it.libelle} » retiré de la liste ✓` : 'Enregistré ✓')} />
                 ) : (
                   <div key={it.id} className={`ed-item ${it.actif ? '' : 'inactif'}`} onClick={() => setEdit(it.id)}>
                     <span>{it.libelle}</span>
@@ -68,8 +76,10 @@ export default function EditeurListes() {
               {edit === `new:${r.rubrique}` ? (
                 <ItemForm
                   init={{ libelle: '', quantite: 1, dlu: false, fonctionnement: false, mise_en_service_mois: null, actif: true }}
-                  onCancel={() => setEdit(null)}
-                  onSave={(v) => save(() => apiSend('POST', '/api/items', { ...v, fonction, feuille: fe.feuille, rubrique: r.rubrique, groupe: r.groupe }))}
+                  busy={busy}
+                  msg={msg}
+                  onCancel={() => (setEdit(null), setMsg(null))}
+                  onSave={(v) => save(() => apiSend('POST', '/api/items', { ...v, fonction, feuille: fe.feuille, rubrique: r.rubrique, groupe: r.groupe }), 'Matériel ajouté ✓')}
                 />
               ) : (
                 <button className="link" onClick={() => setEdit(`new:${r.rubrique}`)}>
@@ -79,7 +89,7 @@ export default function EditeurListes() {
             </div>
           ))}
           {edit === `newrub:${fe.feuille}` ? (
-            <NouvelleRubrique onCancel={() => setEdit(null)} onSave={(v) => save(() => apiSend('POST', '/api/items', { ...v, fonction, feuille: fe.feuille }))} />
+            <NouvelleRubrique busy={busy} msg={msg} onCancel={() => (setEdit(null), setMsg(null))} onSave={(v) => save(() => apiSend('POST', '/api/items', { ...v, fonction, feuille: fe.feuille }), 'Rubrique ajoutée ✓')} />
           ) : (
             <button className="btn" onClick={() => setEdit(`newrub:${fe.feuille}`)}>
               + Nouvelle rubrique (feuille {fe.feuille})
@@ -92,7 +102,7 @@ export default function EditeurListes() {
   );
 }
 
-function ItemForm({ init, onSave, onCancel }) {
+function ItemForm({ init, onSave, onCancel, busy, msg }) {
   const [v, setV] = useState({ ...init });
   return (
     <div className="ed-form">
@@ -123,7 +133,8 @@ function ItemForm({ init, onSave, onCancel }) {
         <button className="btn" onClick={onCancel}>
           Annuler
         </button>
-        <button className="btn btn-primary" disabled={!v.libelle?.trim()} onClick={() => onSave({ libelle: v.libelle, quantite: v.quantite, dlu: v.dlu, fonctionnement: v.fonctionnement, mise_en_service_mois: v.mise_en_service_mois, actif: v.actif })}>
+        {msg && <p className="error">⚠ {msg}</p>}
+        <button className="btn btn-primary" disabled={!v.libelle?.trim() || busy} onClick={() => onSave({ libelle: v.libelle, quantite: v.quantite, dlu: v.dlu, fonctionnement: v.fonctionnement, mise_en_service_mois: v.mise_en_service_mois, actif: v.actif })}>
           Enregistrer
         </button>
       </div>
@@ -131,7 +142,7 @@ function ItemForm({ init, onSave, onCancel }) {
   );
 }
 
-function NouvelleRubrique({ onSave, onCancel }) {
+function NouvelleRubrique({ onSave, onCancel, busy, msg }) {
   const [rubrique, setRubrique] = useState('');
   const [libelle, setLibelle] = useState('');
   const [quantite, setQuantite] = useState(1);
@@ -153,7 +164,8 @@ function NouvelleRubrique({ onSave, onCancel }) {
         <button className="btn" onClick={onCancel}>
           Annuler
         </button>
-        <button className="btn btn-primary" disabled={!rubrique || !libelle} onClick={() => onSave({ rubrique, libelle, quantite })}>
+        {msg && <p className="error">⚠ {msg}</p>}
+        <button className="btn btn-primary" disabled={!rubrique || !libelle || busy} onClick={() => onSave({ rubrique, libelle, quantite })}>
           Créer
         </button>
       </div>
